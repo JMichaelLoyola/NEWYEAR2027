@@ -103,6 +103,8 @@
   let nextLaunch = 0;
   let nextShootingStar = 0;
   let firstBurstAt = 0;
+  let year2027Fired = false;
+  let year2027Revealed = false;
   let salvoCooldown = 0;
   let interceptCombo = 0;
   let lastInterceptAt = 0;
@@ -452,7 +454,7 @@
     const curve = computeLaunchCurve(tx, ty, options.startX, options.startY);
     const dist = Math.hypot(tx - curve.startX, ty - curve.startY);
     const duration = options.duration || clamp(dist * 5.2, 2800, 4600);
-    const hangTime = options.primary ? 550 : 180;
+    const hangTime = options.hangTime != null ? options.hangTime : (options.primary ? 550 : 180);
     const pIdx = paletteIndex == null ? Math.floor(Math.random() * PALETTES.length) : paletteIndex % PALETTES.length;
     const palette = PALETTES[pIdx];
     const shellType = options.shellType || pickShellType();
@@ -471,6 +473,7 @@
       shellType,
       intensity,
       primary: Boolean(options.primary),
+      isYearRocket: Boolean(options.isYearRocket),
       customText: options.customText || null
     };
     rockets.push(rocketObj);
@@ -518,14 +521,15 @@
   }
 
   // ——— Burst Choreography ———
-  function formGreeting(x, y, textOverride) {
+  function formGreeting(x, y, textOverride, opts = {}) {
     const label = (textOverride || customGreeting || "HAPPY NEW YEAR").toUpperCase();
     const mask = document.createElement("canvas");
     const maskCtx = mask.getContext("2d", { willReadFrequently: true });
     mask.width = Math.ceil(Math.min(width * 0.92, 980));
-    mask.height = Math.ceil(Math.min(height * 0.28, 190));
+    mask.height = Math.ceil(Math.min(height * 0.3, 210));
     const charScale = label.length > 16 ? Math.max(0.55, 16 / label.length) : 1;
-    const fontSize = Math.min(mask.width * 0.088 * charScale, mask.height * 0.5, 76);
+    const sizeMult = opts.sizeScale || 1;
+    const fontSize = Math.min(mask.width * 0.09 * charScale * sizeMult, mask.height * 0.56 * sizeMult, opts.maxFont || 78);
     maskCtx.font = `800 ${fontSize}px system-ui, sans-serif`;
     maskCtx.textAlign = "center";
     maskCtx.textBaseline = "middle";
@@ -533,10 +537,15 @@
     maskCtx.fillText(label, mask.width / 2, mask.height / 2, mask.width * 0.95);
 
     const pixels = maskCtx.getImageData(0, 0, mask.width, mask.height).data;
-    const step = Math.max(4, Math.round(fontSize / 12));
+    const step = Math.max(3, Math.round(fontSize / (opts.density || 12)));
     const left = (width - mask.width) / 2;
-    const top = height * 0.42 - mask.height / 2;
-    const greetingColors = ["#fffbf0", "#ffd166", "#ff5ca8", "#5ce1e6", "#c084fc", "#ff9f43"];
+    const centerY = opts.centerY != null ? opts.centerY : height * 0.42;
+    const top = centerY - mask.height / 2;
+    const spreadX = opts.spreadX || 60;
+    const spreadY = opts.spreadY || 38;
+    const lifeMin = opts.lifeMin || 1500;
+    const lifeMax = opts.lifeMax || 2350;
+    const greetingColors = opts.colors || ["#fffbf0", "#ffd166", "#ff5ca8", "#5ce1e6", "#c084fc", "#ff9f43"];
 
     for (let py = 0; py < mask.height; py += step) {
       for (let px = 0; px < mask.width; px += step) {
@@ -544,13 +553,13 @@
         const gradIdx = Math.floor((px / mask.width) * (greetingColors.length - 1));
         const color = Math.random() < 0.24 ? "#fffdf5" : greetingColors[Math.min(greetingColors.length - 1, gradIdx + (Math.random() < 0.3 ? 1 : 0))];
         textSparks.push({
-          sx: x + random(-60, 60),
-          sy: y + random(-38, 38),
+          sx: x + random(-spreadX, spreadX),
+          sy: y + random(-spreadY, spreadY),
           x: left + px,
           y: top + py,
           age: 0,
-          life: random(1500, 2350),
-          size: random(1.15, 2.25),
+          life: random(lifeMin, lifeMax),
+          size: random(1.2, 2.35),
           color
         });
       }
@@ -771,8 +780,51 @@
         message.classList.add("is-visible");
         message.setAttribute("aria-hidden", "false");
         playChimeSound(1);
+        scheduleYear2027Rocket();
       }, 900);
     }
+  }
+
+  function scheduleYear2027Rocket() {
+    if (year2027Fired) return;
+    year2027Fired = true;
+    // After "HAPPY NEW YEAR" emerges slowly, launch a dedicated giant firework for "2027"
+    window.setTimeout(() => {
+      if (year2027Revealed) return;
+      launch(width * 0.5, height * 0.5, 0, {
+        startX: width * 0.5,
+        startY: horizonY + 10,
+        duration: 2400,
+        hangTime: 360,
+        intensity: 1.85,
+        shellType: "chrysanthemum",
+        isYearRocket: true
+      });
+    }, 2200);
+  }
+
+  function detonateYear2027(x, y) {
+    if (year2027Revealed) return;
+    year2027Revealed = true;
+    // Form shimmering giant "2027" sparks exploding right beneath "HAPPY NEW YEAR"
+    formGreeting(x, y, "2027", {
+      centerY: height * 0.51,
+      sizeScale: 1.45,
+      maxFont: 112,
+      density: 15,
+      spreadX: 90,
+      spreadY: 50,
+      lifeMin: 1850,
+      lifeMax: 2750,
+      colors: ["#fffdf5", "#ffd166", "#ff9f1c", "#ff5ca8", "#4cc9f0"]
+    });
+    playChimeSound(4);
+    // Reveal the glowing HTML "2027" right underneath "HAPPY NEW YEAR" out of the sparks
+    window.setTimeout(() => {
+      message.classList.add("is-year-visible");
+    }, 320);
+    // Give the 2027 bloom full spotlight, then gently continue ambient fireworks
+    nextLaunch = performance.now() + 2800;
   }
 
   function interceptRocket(index) {
@@ -804,6 +856,9 @@
 
     if (camera.focusRocket === rocket) {
       releaseCameraFocus();
+    }
+    if (rocket.isYearRocket) {
+      detonateYear2027(rocket.x, rocket.y);
     }
     if (rocket.primary) {
       triggerPrimaryFinale(rocket.x, rocket.y);
@@ -898,7 +953,10 @@
     window.setTimeout(() => burst(x - width * 0.12, y - 24, PALETTES[6], 1.18, "heart"), 920);
     window.setTimeout(() => burst(x + width * 0.14, y - 18, PALETTES[7], 1.25, "willow"), 1260);
     window.setTimeout(() => burst(x, y + height * 0.1, PALETTES[0], 1.28, "crossette"), 1680);
-    window.setTimeout(() => { nextLaunch = performance.now() + 2200; }, 1950);
+    // Keep the sky clear for the big "2027" rocket boom right after "HAPPY NEW YEAR" emerges
+    window.setTimeout(() => {
+      if (!year2027Revealed) nextLaunch = performance.now() + 5200;
+    }, 1950);
   }
 
   // ——— Rendering ———
@@ -1200,6 +1258,9 @@
       burst(r.targetX, r.targetY, r.palette, r.intensity, r.shellType);
       if (camera.focusRocket === r) {
         releaseCameraFocus();
+      }
+      if (r.isYearRocket) {
+        detonateYear2027(r.targetX, r.targetY);
       }
       if (r.customText) {
         formGreeting(r.targetX, r.targetY, r.customText);
@@ -1633,7 +1694,9 @@
 
     message.classList.add("is-visible");
     message.setAttribute("aria-hidden", "false");
-    formGreeting(width * 0.5, horizonY * 0.36, customGreeting);
+    formGreeting(width * 0.5, horizonY * 0.34, customGreeting);
+    year2027Fired = true;
+    detonateYear2027(width * 0.5, height * 0.51);
     playChimeSound(5);
 
     const wavePositions = [0.16, 0.34, 0.5, 0.66, 0.84];
